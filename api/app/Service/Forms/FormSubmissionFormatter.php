@@ -374,6 +374,8 @@ class FormSubmissionFormatter
         return in_array(strtolower(pathinfo($fileName, PATHINFO_EXTENSION)), [
             'bmp',
             'gif',
+            'heic',
+            'heif',
             'jpeg',
             'jpg',
             'png',

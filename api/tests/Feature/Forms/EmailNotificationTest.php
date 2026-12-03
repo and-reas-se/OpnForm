@@ -187,7 +187,7 @@ it('embeds multiple uploaded images and signatures vertically', function () {
 
     foreach ($symfonyMessage->getAttachments() as $attachment) {
         expect($attachment->getDisposition())->toBe('inline')
-            ->and($attachment->getContentType())->toBe('image/png')
+            ->and($attachment->getContentType())->toBe('image/jpeg')
             ->and($attachment->getContentId())->toEndWith('@opnform')
             ->and($html)->toContain('cid:' . $attachment->getContentId());
     }
@@ -212,7 +212,7 @@ it('falls back to a readable link for each image that is too large', function ()
     $largeFileName = 'large-image_' . Str::uuid() . '.png';
     Storage::put(FileUploadPathService::getFileUploadPath($form->id, $inlineFileName), emailTinyPngBytes());
     $largeImageContents = emailTinyPngBytes();
-    $largeImageContents .= str_repeat("\0", ((6 * 1024 * 1024) + 1) - strlen($largeImageContents));
+    $largeImageContents .= str_repeat("\0", ((25 * 1024 * 1024) + 1) - strlen($largeImageContents));
     Storage::put(
         FileUploadPathService::getFileUploadPath($form->id, $largeFileName),
         $largeImageContents
@@ -266,11 +266,11 @@ it('keeps selected pdf attachments ahead of optional inline images in the email 
         'filename' => 'selected.pdf',
         'original_filename' => 'Selected.pdf',
         'file_path' => "pdf-templates/{$form->id}/selected.pdf",
-        'file_size' => 11 * 1024 * 1024,
+        'file_size' => 7 * 1024 * 1024,
         'page_count' => 1,
     ]);
     $pdfPath = 'tmp/pdf-output/selected.pdf';
-    Storage::put($pdfPath, str_repeat('p', 11 * 1024 * 1024));
+    Storage::put($pdfPath, str_repeat('p', 7 * 1024 * 1024));
     $cacheService = Mockery::mock(PdfCacheService::class);
     $cacheService->shouldReceive('getOrGenerateFromTemplate')->once()->andReturn($pdfPath);
     app()->instance(PdfCacheService::class, $cacheService);
@@ -784,7 +784,7 @@ it('renders rich text field values as html in submission data', function () {
 function emailTinyPngBytes(): string
 {
     return base64_decode(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/w8AAgMBAQEAAP8AAAAASUVORK5CYII=',
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAMAAAAoyzS7AAAAA1BMVEX///+nxBvIAAAACklEQVQI12NgAAAAAgAB4iG8MwAAAABJRU5ErkJggg==',
         true
     ) ?: '';
 }

@@ -8,6 +8,7 @@ use App\Models\PdfTemplate;
 use App\Open\MentionParser;
 use App\Service\Branding\BrandingPolicy;
 use App\Service\Billing\Feature;
+use App\Service\Forms\EmailImageResizer;
 use App\Service\Forms\FormSubmissionFormatter;
 use App\Service\Forms\SubmissionUrlService;
 use App\Service\Formulas\ComputedVariableEvaluator;
@@ -25,12 +26,17 @@ use Symfony\Component\Mime\Part\DataPart;
 class FormEmailNotification extends Notification
 {
     private const MAX_PDF_ATTACHMENTS = 3;
-    private const MAX_TOTAL_ATTACHMENT_BYTES = 15 * 1024 * 1024;
-    private const MAX_INLINE_IMAGE_BYTES = 6 * 1024 * 1024;
+    // Fork patch: SES rejects messages over 10 MB, and base64 encoding inflates attachments by a
+    // third, so the raw budget must stay well below that (upstream: 15 MB).
+    private const MAX_TOTAL_ATTACHMENT_BYTES = 7 * 1024 * 1024;
+    // Fork patch: caps the source upload, which is downscaled before embedding (upstream: 6 MB).
+    private const MAX_INLINE_IMAGE_BYTES = 25 * 1024 * 1024;
     private const INLINE_IMAGE_MIME_TYPES = [
         'image/gif',
         'image/jpeg',
         'image/png',
+        'image/heic',
+        'image/heif',
     ];
 
     public FormSubmitted $event;
@@ -386,34 +392,31 @@ class FormEmailNotification extends Notification
             }
 
             $size = Storage::size($path);
-            if (
-                $size <= 0
-                || $size > self::MAX_INLINE_IMAGE_BYTES
-                || ($this->pdfAttachmentBytes + $this->inlineImageBytes + $size) > self::MAX_TOTAL_ATTACHMENT_BYTES
-            ) {
+            if ($size <= 0 || $size > self::MAX_INLINE_IMAGE_BYTES) {
                 return null;
             }
 
             $contents = Storage::get($path);
-            $actualSize = strlen($contents);
-            if (
-                $actualSize <= 0
-                || $actualSize > self::MAX_INLINE_IMAGE_BYTES
-                || ($this->pdfAttachmentBytes + $this->inlineImageBytes + $actualSize) > self::MAX_TOTAL_ATTACHMENT_BYTES
-            ) {
+            $mimeType = (new \finfo(FILEINFO_MIME_TYPE))->buffer($contents);
+            if (!is_string($mimeType) || !in_array(strtolower($mimeType), self::INLINE_IMAGE_MIME_TYPES, true)) {
                 return null;
             }
 
-            $mimeType = (new \finfo(FILEINFO_MIME_TYPE))->buffer($contents);
-            if (!is_string($mimeType) || !in_array(strtolower($mimeType), self::INLINE_IMAGE_MIME_TYPES, true)) {
+            // Fork patch: embed a downscaled JPEG; the link in the email still goes to the original.
+            $contents = EmailImageResizer::resize($contents);
+            if ($contents === null) {
+                return null;
+            }
+            $actualSize = strlen($contents);
+            if (($this->pdfAttachmentBytes + $this->inlineImageBytes + $actualSize) > self::MAX_TOTAL_ATTACHMENT_BYTES) {
                 return null;
             }
 
             $this->inlineImages[$cid] = [
                 'cid' => $cid,
                 'contents' => $contents,
-                'file_name' => $file['label'] ?? $file['file_name'],
-                'mime_type' => strtolower($mimeType),
+                'file_name' => pathinfo($file['label'] ?? $file['file_name'], PATHINFO_FILENAME) . '.jpg',
+                'mime_type' => 'image/jpeg',
             ];
             $this->inlineImageBytes += $actualSize;
 
